@@ -1,0 +1,273 @@
+import json
+import os
+import hashlib
+from datetime import datetime
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(BASE_DIR, "finance_data.json")
+
+# ================= FILE HANDLING =================
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {"users": [], "income": [], "expenses": [], "budgets": []}
+
+    try:
+        with open(DATA_FILE, "r") as f:
+            return json.load(f)
+    except:
+        return {"users": [], "income": [], "expenses": [], "budgets": []}
+
+def save_data(data):
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f, indent=4)
+
+# ================= HELPERS =================
+def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def current_date():
+    return datetime.now().strftime("%Y-%m-%d")
+
+def get_amount():
+    while True:
+        try:
+            amount = float(input("Enter Amount: "))
+            if amount < 0:
+                print("Amount cannot be negative!")
+                continue
+            return amount
+        except ValueError:
+            print("Invalid amount!")
+
+def get_index(max_len):
+    try:
+        index = int(input("Enter Index: ")) - 1
+        if 0 <= index < max_len:
+            return index
+        print("Invalid Index!")
+    except ValueError:
+        print("Enter valid number!")
+    return None
+
+# ================= USER FUNCTIONS =================
+def register(data):
+    print("\n===== REGISTER =====")
+    email = input("Enter Email: ").lower()
+    for user in data["users"]:
+        if user["email"] == email:
+            print("User already exists!")
+            return
+
+    user = {
+        "name": input("Enter Name: "),
+        "email": email,
+        "password": hash_password(input("Enter Password: "))
+    }
+    data["users"].append(user)
+    save_data(data)
+    print("Registration Successful!")
+
+def login(data):
+    print("\n===== LOGIN =====")
+    email = input("Enter Email: ").lower()
+    password = hash_password(input("Enter Password: "))
+    for user in data["users"]:
+        if user["email"] == email and user["password"] == password:
+            print(f"Welcome {user['name']}!")
+            return email
+    print("Invalid Credentials!")
+    return None
+
+# ================= COMMON RECORD FUNCTIONS =================
+
+def add_record(data, user, record_type):
+    print(f"\n===== ADD {record_type.upper()} =====")
+
+    amount = get_amount()
+    field = "source" if record_type == "income" else "category"
+    value = input(f"Enter {field.title()}: ")
+    data[record_type].append({
+        "user": user,
+        "amount": amount,
+        field: value,
+        "date": current_date()
+    })
+    save_data(data)
+    print(f"{record_type.title()} Added Successfully!")
+
+def view_records(data, user, record_type):
+    print(f"\n===== {record_type.upper()} RECORDS =====")
+
+    records = [
+        r for r in data[record_type]
+        if r["user"] == user
+    ]
+    if not records:
+        print("No Records Found!")
+        return []
+    field = "source" if record_type == "income" else "category"
+    for i, r in enumerate(records, start=1):
+        print(
+            f"{i}. Amount: {r['amount']} | "
+            f"{field.title()}: {r[field]} | "
+            f"Date: {r['date']}"
+        )
+    return records
+
+def edit_record(data, user, record_type):
+    records = view_records(data, user, record_type)
+    if not records:
+        return
+    index = get_index(len(records))
+    if index is None:
+        return
+    record = records[index]
+    field = "source" if record_type == "income" else "category"
+
+    record["amount"] = get_amount()
+    record[field] = input(f"Enter New {field.title()}: ")
+    record["date"] = current_date()
+    save_data(data)
+    print(f"{record_type.title()} Updated Successfully!")
+
+def delete_record(data, user, record_type):
+    records = view_records(data, user, record_type)
+    if not records:
+        return
+    index = get_index(len(records))
+    if index is None:
+        return
+    data[record_type].remove(records[index])
+    save_data(data)
+    print(f"{record_type.title()} Deleted Successfully!")
+# ================= BUDGET =================
+def set_budget(data, user):
+    print("\n===== SET BUDGET =====")
+    amount = get_amount()
+    for budget in data["budgets"]:
+        if budget["user"] == user:
+            budget["amount"] = amount
+            save_data(data)
+            print("Budget Updated!")
+            return
+    data["budgets"].append({
+        "user": user,
+        "amount": amount
+    })
+    save_data(data)
+    print("Budget Set Successfully!")
+
+def get_budget(data, user):
+    for budget in data["budgets"]:
+        if budget["user"] == user:
+            return budget["amount"]
+    return 0
+
+# ================= REPORTS =================
+
+def financial_summary(data, user):
+    income = sum(
+        i["amount"]
+        for i in data["income"]
+        if i["user"] == user
+    )
+    expense = sum(
+        e["amount"]
+        for e in data["expenses"]
+        if e["user"] == user
+    )
+    savings = income - expense
+    print("\n===== FINANCIAL SUMMARY =====")
+    print("Total Income  :", income)
+    print("Total Expense :", expense)
+    print("Savings       :", savings)
+    if income > 0:
+        percent = (savings / income) * 100
+        print(f"Savings %     : {percent:.2f}%")
+    budget = get_budget(data, user)
+    if budget > 0:
+        print("Budget        :", budget)
+        if expense > budget:
+            print("WARNING: Budget Exceeded!")
+        else:
+            print("Remaining     :", budget - expense)
+
+def category_report(data, user):
+    report = {}
+    for exp in data["expenses"]:
+        if exp["user"] == user:
+            category = exp["category"]
+            report[category] = report.get(category, 0) + exp["amount"]
+    print("\n===== CATEGORY REPORT =====")
+    if not report:
+        print("No Expense Data Found!")
+        return
+    for k, v in report.items():
+        print(k, ":", v)
+# ================= DASHBOARD =================
+def dashboard(data, user):
+    while True:
+        print("\n===== DASHBOARD =====")
+        print("1. Add Income")
+        print("2. Add Expense")
+        print("3. View Income")
+        print("4. View Expenses")
+        print("5. Edit Income")
+        print("6. Edit Expense")
+        print("7. Delete Income")
+        print("8. Delete Expense")
+        print("9. Summary")
+        print("10. Category Report")
+        print("11. Set Budget")
+        print("12. Logout")
+
+        choice = input("Enter Choice: ")
+        if choice == "1":
+            add_record(data, user, "income")
+        elif choice == "2":
+            add_record(data, user, "expenses")
+        elif choice == "3":
+            view_records(data, user, "income")
+        elif choice == "4":
+            view_records(data, user, "expenses")
+        elif choice == "5":
+            edit_record(data, user, "income")
+        elif choice == "6":
+            edit_record(data, user, "expenses")
+        elif choice == "7":
+            delete_record(data, user, "income")
+        elif choice == "8":
+            delete_record(data, user, "expenses")
+        elif choice == "9":
+            financial_summary(data, user)
+        elif choice == "10":
+            category_report(data, user)
+        elif choice == "11":
+            set_budget(data, user)
+        elif choice == "12":
+            print("Logged Out!")
+            break
+        else:
+            print("Invalid Choice!")
+
+# ================= MAIN =================
+def main():
+    data = load_data()
+    while True:
+        print("\n===== PERSONAL FINANCE SYSTEM =====")
+        print("1. Register")
+        print("2. Login")
+        print("3. Exit")
+        choice = input("Enter Choice: ")
+        if choice == "1":
+            register(data)
+        elif choice == "2":
+            user = login(data)
+            if user:
+                dashboard(data, user)
+        elif choice == "3":
+            print("Thank You!")
+            break
+        else:
+            print("Invalid Choice!")
+if __name__ == "__main__":
+    main()
